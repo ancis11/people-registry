@@ -9,7 +9,7 @@ edit, search and CSV import pick it up automatically.
 ```bash
 docker compose up -d && mvn spring-boot:run -Dspring-boot.run.profiles=postgres   # PostgreSQL 17
 mvn spring-boot:run                                    # quick start without Docker: H2 file database in ./data
-mvn test                                               # needs Docker: tests run on PostgreSQL via Testcontainers
+mvn verify                                             # needs Docker: tests run on PostgreSQL via Testcontainers
 ```
 
 * Swagger UI: http://localhost:8080/swagger-ui.html (request bodies documented per person type)
@@ -87,6 +87,28 @@ See `samples/people.csv`. A header row (first column `TYPE`/`TYP`) is optional.
   transaction*, so rows and status are committed atomically.
 * One at a time: a second import while one is running gets `409`. Jobs left `RUNNING` by a restart are
   marked `FAILED` on startup. (`ImportLock` is in-process; a multi-node deployment would use a DB lock.)
+
+## Tests
+
+`mvn verify` runs 72 tests and checks the coverage with JaCoCo (about 94% of lines, 80% of branches; the build
+fails below 90% of lines). The report ends up in `target/site/jacoco/index.html`.
+
+Integration tests run against a real PostgreSQL 17 in a Testcontainers container, not H2, because locking,
+transactions and batch inserts behave differently there. What they cover:
+
+* create, edit and search for every person type, including validation errors, stale versions, PESEL taken by
+  someone else, every kind of search criterion, inclusive age ranges and `_` / `%` treated literally
+* error responses: malformed JSON, wrong field types, wrong path variables, sorting by an unknown field,
+  upload without a file or with an empty one
+* races: several threads editing the same version, creating the same PESEL or adding overlapping positions
+  at the same moment; exactly one of them wins
+* CSV import: success, rollback on an invalid row or a duplicate PESEL, one import at a time, a header-only
+  file, the `COMPLETED` status committed together with the rows, jobs interrupted by a restart
+* the OpenAPI document lists every registered person type, including the test-only `VOLUNTEER`
+
+Unit tests cover PESEL parsing, the search value parsing for every supported Java type, the progress tracker
+and the byte counter. The 100M-row import below was a manual test; it would take hours, so it is not part
+of the build.
 
 ## Performance
 
