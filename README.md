@@ -56,9 +56,12 @@ Example: `GET /api/people?type=EMPLOYEE&lastName=now&currentSalaryFrom=5000&prof
 An unknown criterion returns `400` with the list of available criteria. Type specific attributes are matched
 with a subquery on that type, so `currentSalaryFrom` returns only employees.
 
-Sorting (`sort=field,asc|desc`, repeatable) works on common and type specific fields, e.g.
-`sort=currentSalary,desc`. People of other types have no value there and go last in both directions. The list
-of sortable fields also comes from the metamodel; an unknown field returns `400` with that list.
+You can sort by any field, also one that only some types have: `sort=currentSalary,desc` puts employees
+first, highest salary on top, and everybody else after them (they have no salary, so they always go last,
+whichever direction you pick). Several `sort` parameters can be combined. Spring Data on its own can only
+sort by fields of `Person`, so the sort is built from the same metamodel as the criteria, and a new type's
+fields are sortable right away. Ask for a field that does not exist and you get `400` with the list of the
+ones that do.
 
 ### Positions
 
@@ -94,32 +97,36 @@ See `samples/people.csv`. A header row (first column `TYPE`/`TYP`) is optional.
 
 ## Tests
 
-`mvn verify` runs 92 tests and checks the coverage with JaCoCo (about 94% of lines, 80% of branches; the build
-fails below 90% of lines). The report ends up in `target/site/jacoco/index.html`.
+`mvn verify` runs 92 tests and measures coverage with JaCoCo. Right now it is about 95% of lines and 82% of
+branches, and the build fails if lines drop below 90%. The report lands in `target/site/jacoco/index.html`.
 
-Integration tests run against a real PostgreSQL 17 in a Testcontainers container, not H2, because locking,
-transactions and batch inserts behave differently there. What they cover:
+The integration tests run on a real PostgreSQL 17 started by Testcontainers. I did not want H2 here, because
+locking, transactions and batch inserts are exactly the things that behave differently between the two.
 
-* create, edit and search for every person type, including validation errors, stale versions, PESEL taken by
-  someone else, every kind of search criterion, inclusive age ranges and `_` / `%` treated literally
-* error responses: malformed JSON, wrong field types, wrong path variables, sorting by an unknown field,
-  upload without a file or with an empty one
-* races: several threads editing the same version, creating the same PESEL or adding overlapping positions
-  at the same moment; exactly one of them wins
-* CSV import: success, rollback on an invalid row or a duplicate PESEL, one import at a time, a header-only
-  file, the `COMPLETED` status committed together with the rows, jobs interrupted by a restart
-* a new person type added by new classes only: `VOLUNTEER` exists only in the test sources (one package and
-  one migration) and goes through the same cases as the built-in types: create with validation, unique PESEL
-  across types, edit with optimistic locking, refusing to edit one type as another, search and sorting by its
-  own fields, CSV import mixed with other types and rollback on its invalid rows, and the OpenAPI document.
-  A second test-only type, `MENTOR`, shares the `organization` field with it, to check searching and sorting
-  by a field that several types declare
-* an architecture test that fails if a class outside the `types` package refers to a concrete type, or if one
-  type depends on another
+What is covered:
 
-Unit tests cover PESEL parsing, the search value parsing for every supported Java type, the progress tracker
-and the byte counter. The 100M-row import below was a manual test; it would take hours, so it is not part
-of the build.
+* Creating, editing, searching and sorting every type, with the unhappy paths too: validation errors, a stale
+  `version`, a PESEL that belongs to someone else, wrong values in search criteria, age ranges checked to the
+  day, and `_` or `%` in a search being treated as plain characters.
+* Error responses: broken JSON, text where a number is expected, `/api/people/abc`, an unknown sort field,
+  an upload with no file or an empty one.
+* Races. A few threads edit the same version of a person, create the same PESEL or add overlapping
+  positions at the same moment, and the test checks that exactly one of them gets through.
+* CSV import: the happy path, rollback on a bad row or a duplicate PESEL, a second import while one is
+  running, a file with only a header, the `COMPLETED` status committed together with the rows, and jobs left
+  hanging by a restart.
+* Adding a new type. This was the main requirement, so it gets the most attention. `VOLUNTEER` exists only in
+  the test sources (one package plus one migration) and no production class knows about it. It still goes
+  through everything the built-in types do: create, edit with optimistic locking, refusing to edit a
+  volunteer as a student and the other way round, search and sorting by its own fields, CSV import mixed
+  with other types and rollback on its bad rows, and the Swagger docs. A second test type, `MENTOR`, also has
+  an `organization` field, so I can check that searching and sorting by a field two types share covers both.
+* An architecture test that breaks the build if a class outside the `types` package refers to a concrete
+  type, or if one type depends on another. I checked that it really fails by planting such an import.
+
+The unit tests cover PESEL parsing, turning search values into every supported Java type, the progress
+tracker and the byte counter. The 100M-row import below was a manual run; it takes hours, so it stays out of
+the build.
 
 ## Performance
 
@@ -169,18 +176,26 @@ Things I would expect to be asked about, and what I would change for production:
 
 ## Adding a new person type
 
-Only new files, nothing existing changes (the test-only `VOLUNTEER` type in
-`src/test/java/.../types/volunteer` proves it in `NewPersonTypeIntegrationTest`):
+You only add files, nothing that already exists has to change:
 
-1. Entity `extends Person` with `@DiscriminatorValue("NEW_TYPE")` (the public type name).
-2. `CreateXCommand extends CreatePersonCommand`, `UpdateXCommand extends UpdatePersonCommand` with validation.
+1. An entity that `extends Person`, with `@DiscriminatorValue("NEW_TYPE")`. That value is the type name used
+   in JSON, in the CSV file and in the database.
+2. `CreateXCommand extends CreatePersonCommand` and `UpdateXCommand extends UpdatePersonCommand`, with the
+   validation annotations.
 3. `XDto extends PersonDto`.
-4. `XMapper implements PersonTypeMapper<...>` (uses `PersonBaseMapper` for common fields).
-5. `@Component XStrategy extends AbstractPersonTypeStrategy<...>` listing its CSV columns.
-6. Flyway migration `V<n>__x_table.sql` creating the subtype table.
+4. `XMapper implements PersonTypeMapper<...>`; the common fields are handled by `PersonBaseMapper`.
+5. `@Component XStrategy extends AbstractPersonTypeStrategy<...>`, which also lists the type's CSV columns.
+6. A Flyway migration that creates the type's table.
 
-The `PersonTypeRegistry` collects the strategy, Jackson learns the new `type` value, the search exposes the
-new attributes and the CSV import accepts the new rows.
+On startup `PersonTypeRegistry` picks up the new strategy and from then on the type works everywhere: Jackson
+accepts the new `type` value on create and edit, the search and sort get its fields, the CSV import accepts
+its rows and Swagger documents its request body. Editing never looks at a specific type: the service loads a
+`Person`, the registry finds the strategy by the command that came in, checks that the person in the database
+is of the same type and lets the strategy apply the changes.
+
+I tried it on a made-up `WORKER` type (five classes and one migration, without touching anything else) and
+create, edit, search, sort, import and the docs all worked; the whole test suite passed with it in place.
+The test-only `VOLUNTEER` and `MENTOR` types keep proving this on every build.
 
 ## Structure
 
