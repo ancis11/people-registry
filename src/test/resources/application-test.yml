@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:people-test;DB_CLOSE_DELAY=-1
+
+app:
+  import:
+    batch-size: 2
+    progress-step-percent: 10
+    work-dir: ${java.io.tmpdir}/people-registry-test-imports
