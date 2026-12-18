@@ -1,6 +1,11 @@
 package com.example.people;
 
+import com.example.people.imports.ImportJob;
+import com.example.people.imports.ImportJobRepository;
+import com.example.people.imports.ImportJobStatusService;
 import com.example.people.imports.ImportLock;
+import com.example.people.imports.ImportProperties;
+import com.example.people.imports.ImportRecovery;
 import com.example.people.person.model.Gender;
 import com.example.people.support.IntegrationTest;
 import com.example.people.support.TestPesels;
@@ -11,9 +16,13 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -28,6 +37,18 @@ class CsvImportIntegrationTest extends IntegrationTest {
 
     @Autowired
     private ImportLock importLock;
+
+    @Autowired
+    private ImportProperties importProperties;
+
+    @Autowired
+    private ImportJobRepository importJobRepository;
+
+    @Autowired
+    private ImportJobStatusService statusService;
+
+    @Autowired
+    private ImportRecovery importRecovery;
 
     @Test
     void importsAllRowsAsynchronously() throws Exception {
@@ -148,6 +169,34 @@ class CsvImportIntegrationTest extends IntegrationTest {
         } finally {
             importLock.release();
         }
+    }
+
+    @Test
+    void headerOnlyFileCompletesWithoutRowsAndLeavesNoFilesBehind() throws Exception {
+        JsonNode job = awaitFinished(jobId(submit(HEADER).andExpect(status().isAccepted())));
+
+        assertThat(job.get("status").asText()).isEqualTo("COMPLETED");
+        assertThat(job.get("processedRows").asLong()).isZero();
+        assertThat(job.get("progressPercent").asInt()).isEqualTo(100);
+        assertThat(personCount()).isZero();
+        try (Stream<Path> files = Files.list(importProperties.workDir())) {
+            assertThat(files).as("uploaded files are deleted after the import").isEmpty();
+        }
+    }
+
+    @Test
+    void marksImportsInterruptedByARestartAsFailed() throws Exception {
+        ImportJob interrupted = importJobRepository.save(ImportJob.pending("big.csv", LocalDateTime.now()));
+        statusService.markRunning(interrupted.getId());
+        UUID finished = UUID.fromString(awaitFinished(jobId(submit(studentRow("Anna", "Kowalska")))).get("id").asText());
+
+        importRecovery.failInterruptedImports();
+
+        mockMvc.perform(get("/api/imports/" + interrupted.getId()))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.errorMessage", org.hamcrest.Matchers.containsString("restart")))
+                .andExpect(jsonPath("$.finishedAt").exists());
+        mockMvc.perform(get("/api/imports/" + finished)).andExpect(jsonPath("$.status").value("COMPLETED"));
     }
 
     @Test

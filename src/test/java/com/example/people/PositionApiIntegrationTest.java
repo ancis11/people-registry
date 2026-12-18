@@ -121,6 +121,25 @@ class PositionApiIntegrationTest extends IntegrationTest {
         assertThat(jdbcTemplate.queryForObject("select count(*) from positions", Long.class)).isEqualTo(1);
     }
 
+    @Test
+    void returnsNotFoundForUnknownEmployeesAndForeignPositions() throws Exception {
+        long janId = create(employee("Jan", "Nowak", LocalDate.of(1985, 1, 20), Gender.MALE, 182, 8000)).get("id").asLong();
+        long piotrId = create(employee("Piotr", "Wisniewski", LocalDate.of(1990, 3, 3), Gender.MALE, 178, 7000)).get("id").asLong();
+        long janPositionId = json(postJson("/api/employees/" + janId + "/positions",
+                position("Developer", 5000, "2016-01-01", "2016-12-31")).andExpect(status().isCreated()).andReturn())
+                .get("id").asLong();
+
+        mockMvc.perform(get("/api/employees/999999/positions")).andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/employees/999999/positions/" + janPositionId)).andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/employees/" + janId + "/positions/999999"))
+                .andExpect(status().isNotFound());
+        // a position can only be removed through its own employee
+        mockMvc.perform(delete("/api/employees/" + piotrId + "/positions/" + janPositionId))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/employees/" + janId + "/positions")).andExpect(jsonPath("$", hasSize(1)));
+    }
+
     private static Map<String, Object> position(String name, double salary, String startDate, String endDate) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("name", name);

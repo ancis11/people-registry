@@ -5,7 +5,7 @@ import java.util.UUID;
 /**
  * Watches the progress of one import and persists it every {@code stepPercent} percent of the file.
  * Progress is measured in bytes read, so the file never has to be scanned twice to count rows.
- * It never reports 100% by itself: 100% is set only after the import transaction has committed.
+ * It never reports 100% by itself: 100% comes with the COMPLETED status, written in the import transaction.
  */
 public class ImportProgressTracker {
 
