@@ -1,0 +1,4 @@
+TYPE,firstName,lastName,pesel,height,weight,email,other parameters
+STUDENT,Anna,Kowalska,02251012344,165,58.5,anna.kowalska@example.com,Warsaw University of Technology,2,Computer Science,1200.00
+EMPLOYEE,Jan,Nowak,85012045676,182,85,jan.nowak@example.com,2015-03-01,Senior Developer,12000.00
+RETIREE,Maria,Kowalczyk,50070178923,158,60,maria.kowalczyk@example.com,3100.50,41
