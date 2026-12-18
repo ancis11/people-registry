@@ -9,9 +9,11 @@ import com.example.people.person.exception.PersonNotFoundException;
 import com.example.people.person.exception.VersionConflictException;
 import com.example.people.person.model.Person;
 import com.example.people.person.repository.PersonRepository;
+import com.example.people.person.search.PersonSortFactory;
 import com.example.people.person.search.PersonSpecificationFactory;
 import com.example.people.person.strategy.PersonTypeRegistry;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -30,11 +32,14 @@ public class PersonService {
     private final PersonRepository personRepository;
     private final PersonTypeRegistry typeRegistry;
     private final PersonSpecificationFactory specificationFactory;
+    private final PersonSortFactory sortFactory;
 
     @Transactional(readOnly = true)
     public PageResponse<PersonDto> search(Map<String, String> criteria, Pageable pageable) {
-        Specification<Person> specification = specificationFactory.create(criteria);
-        return PageResponse.of(personRepository.findAll(specification, pageable).map(typeRegistry::toDto));
+        // the sort is applied by the specification: Spring Data alone cannot sort by a subtype's attribute
+        Specification<Person> specification = specificationFactory.create(criteria).and(sortFactory.create(pageable.getSort()));
+        Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        return PageResponse.of(personRepository.findAll(specification, unsorted).map(typeRegistry::toDto));
     }
 
     @Transactional

@@ -1,5 +1,6 @@
 package com.example.people.config;
 
+import com.example.people.person.search.PersonSortFactory;
 import com.example.people.person.search.PersonSpecificationFactory;
 import com.example.people.person.strategy.PersonTypeRegistry;
 import com.example.people.person.strategy.PersonTypeStrategy;
@@ -50,7 +51,8 @@ public class OpenApiConfig {
 
     @Bean
     public OpenApiCustomizer personTypesOpenApiCustomizer(PersonTypeRegistry registry,
-                                                          PersonSpecificationFactory specificationFactory) {
+                                                          PersonSpecificationFactory specificationFactory,
+                                                          PersonSortFactory sortFactory) {
         return openApi -> {
             PathItem people = openApi.getPaths().get("/api/people");
             PathItem person = openApi.getPaths().get("/api/people/{id}");
@@ -61,6 +63,7 @@ public class OpenApiConfig {
             useOneOfPersonTypes(people.getPost(), components, registry, PersonTypeStrategy::createCommandClass);
             useOneOfPersonTypes(person.getPut(), components, registry, PersonTypeStrategy::updateCommandClass);
             documentSearchCriteria(people.getGet(), specificationFactory);
+            documentSortableFields(people.getGet(), sortFactory);
         };
     }
 
@@ -136,5 +139,16 @@ public class OpenApiConfig {
                         + "\"contains, ignore case\". Supported: "
                         + String.join(", ", specificationFactory.availableCriteria()))
                 .schema(new ObjectSchema().additionalProperties(new StringSchema())));
+    }
+
+    private static void documentSortableFields(Operation search, PersonSortFactory sortFactory) {
+        if (search == null || search.getParameters() == null) {
+            return;
+        }
+        search.getParameters().stream()
+                .filter(parameter -> "sort".equals(parameter.getName()))
+                .forEach(parameter -> parameter.description("Sorting: `field,asc` or `field,desc`, repeat for several "
+                        + "fields. Type specific fields can be used too; people without the field go last. Sortable: "
+                        + String.join(", ", sortFactory.sortableFields())));
     }
 }
