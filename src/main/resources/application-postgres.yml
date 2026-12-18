@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    # reWriteBatchedInserts: the driver sends a JDBC batch as one multi-row INSERT (much faster CSV import)
+    url: jdbc:postgresql://localhost:5432/people?reWriteBatchedInserts=true
+    username: people
+    password: people

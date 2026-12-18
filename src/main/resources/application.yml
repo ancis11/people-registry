@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: people-registry
+  datasource:
+    url: jdbc:h2:file:./data/people
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 500
+        order_inserts: true
+        order_updates: true
+  servlet:
+    multipart:
+      # unlimited upload size (files of several GB); content is spooled to disk, never kept in memory
+      max-file-size: -1
+      max-request-size: -1
+      file-size-threshold: 1MB
+  data:
+    web:
+      pageable:
+        max-page-size: 200
+
+server:
+  tomcat:
+    max-swallow-size: -1
+
+app:
+  import:
+    # rows persisted before the persistence context is flushed and cleared
+    batch-size: 1000
+    # progress is written to the database every N percent of the file
+    progress-step-percent: 5
+    work-dir: ./data/imports
