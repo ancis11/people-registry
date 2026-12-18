@@ -34,11 +34,6 @@ public class ImportJobStatusService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void markCompleted(UUID jobId, long processedRows) {
-        repository.markCompleted(jobId, ImportStatus.COMPLETED, now(), processedRows);
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markFailed(UUID jobId, long processedRows, String error) {
         repository.markFailed(jobId, ImportStatus.FAILED, now(), processedRows, truncate(error));
     }

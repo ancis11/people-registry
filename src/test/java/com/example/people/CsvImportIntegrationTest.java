@@ -61,6 +61,30 @@ class CsvImportIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void completedStatusIsCommittedTogetherWithTheRows() throws Exception {
+        String csv = String.join("\n", List.of(
+                studentRow("Anna", "Kowalska"),
+                studentRow("Ewa", "Zielinska"),
+                studentRow("Piotr", "Wisniewski")));
+        UUID jobId = jobId(submit(csv).andExpect(status().isAccepted()));
+
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (System.currentTimeMillis() < deadline) {
+            // rows first, status second: once any row is visible, the commit has happened,
+            // so the status read afterwards must already be COMPLETED
+            long persons = personCount();
+            String status = json(mockMvc.perform(get("/api/imports/" + jobId)).andReturn()).get("status").asText();
+            if (persons > 0) {
+                assertThat(status).isEqualTo("COMPLETED");
+                assertThat(persons).isEqualTo(3);
+                break;
+            }
+            Thread.sleep(5);
+        }
+        assertThat(awaitFinished(jobId).get("status").asText()).isEqualTo("COMPLETED");
+    }
+
+    @Test
     void rollsBackEverythingWhenOneRowIsInvalid() throws Exception {
         String csv = String.join("\n", List.of(
                 studentRow("Anna", "Kowalska"),

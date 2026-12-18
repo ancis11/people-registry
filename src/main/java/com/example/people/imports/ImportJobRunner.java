@@ -27,8 +27,8 @@ public class ImportJobRunner {
     public void run(UUID jobId, Path file) {
         try {
             statusService.markRunning(jobId);
+            // the importer marks the job COMPLETED in its own (import) transaction
             long rows = importer.importFile(jobId, file);
-            statusService.markCompleted(jobId, rows);
             log.info("Import {} completed: {} rows", jobId, rows);
         } catch (ImportFailedException ex) {
             log.warn("Import {} failed and was rolled back: {}", jobId, ex.getMessage());

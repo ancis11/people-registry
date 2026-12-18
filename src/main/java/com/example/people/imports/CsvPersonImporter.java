@@ -20,6 +20,8 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -30,6 +32,9 @@ import java.util.UUID;
  * Memory stays constant regardless of the file size: the file is streamed record by record,
  * and every {@code batchSize} rows the persistence context is flushed (JDBC batch inserts) and cleared.
  * PESEL uniqueness is enforced by the database unique constraint, not by one query per row.
+ * <p>
+ * The job is marked {@code COMPLETED} inside the same transaction, so the imported rows and the final status
+ * become visible in one atomic commit: a crash can never leave committed rows behind a job that is not completed.
  */
 @Service
 @RequiredArgsConstructor
@@ -46,6 +51,8 @@ public class CsvPersonImporter {
     private final CsvPersonRowMapper rowMapper;
     private final ImportJobStatusService statusService;
     private final ImportProperties properties;
+    private final ImportJobRepository jobRepository;
+    private final Clock clock;
 
     @Transactional
     public long importFile(UUID jobId, Path file) {
@@ -75,6 +82,8 @@ public class CsvPersonImporter {
                 tracker.onRowProcessed(processedRows, counter.getCount());
             }
             flushBatch(firstRowOfBatch, parser.getRecordNumber(), processedRows);
+            // last statement of the import transaction: committed together with the rows, or rolled back with them
+            jobRepository.markCompleted(jobId, ImportStatus.COMPLETED, LocalDateTime.now(clock), processedRows);
             return processedRows;
         } catch (IOException ex) {
             throw new ImportFailedException("Cannot read the file: " + ex.getMessage(), processedRows, ex);
