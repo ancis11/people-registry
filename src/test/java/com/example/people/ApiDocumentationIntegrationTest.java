@@ -1,8 +1,11 @@
 package com.example.people;
 
+import com.example.people.person.strategy.PersonTypeRegistry;
+import com.example.people.person.strategy.PersonTypeStrategy;
 import com.example.people.support.IntegrationTest;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,9 +13,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * The OpenAPI document is built from the registered person types, so it includes the test-only VOLUNTEER type too.
+ * The OpenAPI document is built from the registered person types. The expectations come from the registry too,
+ * so adding a new type does not require changing this test.
  */
 class ApiDocumentationIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    private PersonTypeRegistry typeRegistry;
 
     @Test
     void documentsEveryRegisteredPersonTypeAndSearchCriterion() throws Exception {
@@ -21,16 +28,18 @@ class ApiDocumentationIntegrationTest extends IntegrationTest {
         JsonNode createBody = docs.at("/paths/~1api~1people/post/requestBody/content/application~1json/schema");
         assertThat(createBody.at("/discriminator/propertyName").asText()).isEqualTo("type");
         assertThat(createBody.at("/discriminator/mapping").fieldNames())
-                .toIterable().containsExactlyInAnyOrder("STUDENT", "EMPLOYEE", "RETIREE", "VOLUNTEER");
-        assertThat(createBody.get("oneOf")).hasSize(4);
+                .toIterable().containsExactlyInAnyOrderElementsOf(typeRegistry.supportedTypes());
+        assertThat(createBody.get("oneOf")).hasSize(typeRegistry.supportedTypes().size());
 
         JsonNode updateBody = docs.at("/paths/~1api~1people~1{id}/put/requestBody/content/application~1json/schema");
         assertThat(updateBody.at("/discriminator/mapping").fieldNames())
-                .toIterable().containsExactlyInAnyOrder("STUDENT", "EMPLOYEE", "RETIREE", "VOLUNTEER");
+                .toIterable().containsExactlyInAnyOrderElementsOf(typeRegistry.supportedTypes());
 
-        JsonNode studentCommand = docs.at("/components/schemas/CreateStudentCommand");
-        assertThat(studentCommand.at("/properties/type/enum/0").asText()).isEqualTo("STUDENT");
-        assertThat(studentCommand.get("required")).anySatisfy(field -> assertThat(field.asText()).isEqualTo("type"));
+        for (PersonTypeStrategy<?, ?, ?, ?> strategy : typeRegistry.all()) {
+            JsonNode command = docs.at("/components/schemas/" + strategy.createCommandClass().getSimpleName());
+            assertThat(command.at("/properties/type/enum/0").asText()).isEqualTo(strategy.type());
+            assertThat(command.get("required")).anySatisfy(field -> assertThat(field.asText()).isEqualTo("type"));
+        }
 
         String criteria = "";
         for (JsonNode parameter : docs.at("/paths/~1api~1people/get/parameters")) {
