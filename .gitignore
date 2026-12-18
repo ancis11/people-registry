@@ -4,5 +4,5 @@ data/
 *.iml
 .vscode/
 *.log
-# internal notes, not part of the project
+# local notes
 LEKCJE.md
