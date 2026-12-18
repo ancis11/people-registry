@@ -26,6 +26,16 @@ spring:
       pageable:
         max-page-size: 200
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+springdoc:
+  swagger-ui:
+    operations-sorter: method
+
 server:
   tomcat:
     max-swallow-size: -1

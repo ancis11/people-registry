@@ -1,5 +1,9 @@
 package com.example.people.person.api;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springdoc.core.annotations.ParameterObject;
 import com.example.people.common.api.PageResponse;
 import com.example.people.person.command.CreatePersonCommand;
 import com.example.people.person.command.UpdatePersonCommand;
@@ -24,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+@Tag(name = "People", description = "Create, edit and search people of every type")
 @RestController
 @RequestMapping("/api/people")
 @RequiredArgsConstructor
@@ -37,9 +42,10 @@ public class PersonController {
      * The single search endpoint. Every query parameter other than {@code page/size/sort} is a criterion,
      * e.g. {@code ?type=EMPLOYEE&lastName=kow&currentSalaryFrom=5000&ageTo=40&page=0&size=20&sort=lastName,asc}.
      */
+    @Operation(summary = "Search people by any criteria, with pagination")
     @GetMapping
-    public PageResponse<PersonDto> search(@RequestParam Map<String, String> parameters,
-                                          @PageableDefault(size = 20, sort = "id") Pageable pageable) {
+    public PageResponse<PersonDto> search(@Parameter(hidden = true) @RequestParam Map<String, String> parameters,
+                                          @ParameterObject @PageableDefault(size = 20, sort = "id") Pageable pageable) {
         Map<String, String> criteria = new LinkedHashMap<>(parameters);
         criteria.keySet().removeAll(PAGING_PARAMETERS);
         return personService.search(criteria, pageable);
@@ -48,6 +54,7 @@ public class PersonController {
     /**
      * The single create endpoint for every person type; {@code "type"} in the body selects the type.
      */
+    @Operation(summary = "Create a person of any type", description = "`type` selects the person type and its fields.")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PersonDto create(@Valid @RequestBody CreatePersonCommand command) {
@@ -57,6 +64,7 @@ public class PersonController {
     /**
      * The single edit endpoint for every person type; {@code "version"} in the body enables optimistic locking.
      */
+    @Operation(summary = "Edit a person", description = "`version` must match the current version (optimistic locking), otherwise 409.")
     @PutMapping("/{id}")
     public PersonDto update(@PathVariable Long id, @Valid @RequestBody UpdatePersonCommand command) {
         return personService.update(id, command);
