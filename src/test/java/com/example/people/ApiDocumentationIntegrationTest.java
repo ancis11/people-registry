@@ -48,6 +48,14 @@ class ApiDocumentationIntegrationTest extends IntegrationTest {
             }
         }
         assertThat(criteria).contains("lastName", "ageFrom", "currentSalaryFrom", "organization", "hoursPerWeekFrom");
+
+        String sort = "";
+        for (JsonNode parameter : docs.at("/paths/~1api~1people/get/parameters")) {
+            if (parameter.get("name").asText().equals("sort")) {
+                sort = parameter.get("description").asText();
+            }
+        }
+        assertThat(sort).contains("lastName", "currentSalary", "hoursPerWeek", "menteeCount");
     }
 
     @Test

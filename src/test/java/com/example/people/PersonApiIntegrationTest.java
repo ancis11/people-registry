@@ -180,6 +180,43 @@ class PersonApiIntegrationTest extends IntegrationTest {
             expectBadRequest("ageTo=old", "a non-negative number of years");
         }
 
+        @Test
+        void sortsByCommonAndTypeSpecificFieldsWithMissingValuesLast() throws Exception {
+            createSampleData();
+            create(employee("Piotr", "Zielinski", LocalDate.of(1980, 3, 3), Gender.MALE, 175, 9000));
+
+            expectLastNamesInOrder("sort=currentSalary,desc", "Zielinski", "Nowak", "Kowalska", "Kowalczyk");
+            expectLastNamesInOrder("sort=currentSalary,asc", "Nowak", "Zielinski", "Kowalska", "Kowalczyk");
+            expectLastNamesInOrder("sort=currentSalary,desc&size=2&page=1", "Kowalska", "Kowalczyk");
+            expectLastNamesInOrder("sort=pension,desc&sort=lastName,asc", "Kowalczyk", "Kowalska", "Nowak", "Zielinski");
+            expectLastNamesInOrder("sort=universityName&sort=birthDate,desc", "Kowalska", "Nowak", "Zielinski", "Kowalczyk");
+            expectLastNamesInOrder("type=EMPLOYEE&sort=currentSalary,asc", "Nowak", "Zielinski");
+            expectLastNamesInOrder("lastName=kowal&sort=height,desc", "Kowalska", "Kowalczyk");
+        }
+
+        @Test
+        void sortsTextIgnoringCaseOnRequest() throws Exception {
+            create(student("Anna", "de Ville", LocalDate.of(2002, 5, 10), Gender.FEMALE, 165, "UW"));
+            create(student("Ewa", "Bak", LocalDate.of(2001, 4, 15), Gender.FEMALE, 170, "UJ"));
+            create(student("Ola", "Zych", LocalDate.of(2000, 3, 20), Gender.FEMALE, 160, "UW"));
+
+            expectLastNamesInOrder("sort=lastName,asc,ignorecase", "Bak", "de Ville", "Zych");
+        }
+
+        @Test
+        void listsSortableFieldsWhenTheSortIsUnknown() throws Exception {
+            mockMvc.perform(get("/api/people?sort=salary,desc"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail", containsString("Cannot sort by 'salary'")))
+                    .andExpect(jsonPath("$.detail", containsString("currentSalary")))
+                    .andExpect(jsonPath("$.detail", containsString("pension")));
+        }
+
+        private void expectLastNamesInOrder(String query, String... expected) throws Exception {
+            JsonNode page = json(mockMvc.perform(get("/api/people?" + query)).andExpect(status().isOk()).andReturn());
+            assertThat(page.get("content").findValuesAsText("lastName")).as(query).containsExactly(expected);
+        }
+
         private void expectBadRequest(String query, String expectedDetail) throws Exception {
             mockMvc.perform(get("/api/people?" + query))
                     .andExpect(status().isBadRequest())

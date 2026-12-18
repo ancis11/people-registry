@@ -56,8 +56,9 @@ Example: `GET /api/people?type=EMPLOYEE&lastName=now&currentSalaryFrom=5000&prof
 An unknown criterion returns `400` with the list of available criteria. Type specific attributes are matched
 with a subquery on that type, so `currentSalaryFrom` returns only employees.
 
-Sorting works on the common fields (`lastName`, `birthDate`, `height`, ...). Type specific fields can be
-filtered on but not sorted on, because one query covers all types.
+Sorting (`sort=field,asc|desc`, repeatable) works on common and type specific fields, e.g.
+`sort=currentSalary,desc`. People of other types have no value there and go last in both directions. The list
+of sortable fields also comes from the metamodel; an unknown field returns `400` with that list.
 
 ### Positions
 
@@ -93,7 +94,7 @@ See `samples/people.csv`. A header row (first column `TYPE`/`TYP`) is optional.
 
 ## Tests
 
-`mvn verify` runs 87 tests and checks the coverage with JaCoCo (about 94% of lines, 80% of branches; the build
+`mvn verify` runs 92 tests and checks the coverage with JaCoCo (about 94% of lines, 80% of branches; the build
 fails below 90% of lines). The report ends up in `target/site/jacoco/index.html`.
 
 Integration tests run against a real PostgreSQL 17 in a Testcontainers container, not H2, because locking,
@@ -109,8 +110,10 @@ transactions and batch inserts behave differently there. What they cover:
   file, the `COMPLETED` status committed together with the rows, jobs interrupted by a restart
 * a new person type added by new classes only: `VOLUNTEER` exists only in the test sources (one package and
   one migration) and goes through the same cases as the built-in types: create with validation, unique PESEL
-  across types, edit with optimistic locking, refusing to edit one type as another, search by its own
-  criteria, CSV import mixed with other types and rollback on its invalid rows, and the OpenAPI document
+  across types, edit with optimistic locking, refusing to edit one type as another, search and sorting by its
+  own fields, CSV import mixed with other types and rollback on its invalid rows, and the OpenAPI document.
+  A second test-only type, `MENTOR`, shares the `organization` field with it, to check searching and sorting
+  by a field that several types declare
 * an architecture test that fails if a class outside the `types` package refers to a concrete type, or if one
   type depends on another
 

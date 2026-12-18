@@ -194,6 +194,33 @@ class NewPersonTypeIntegrationTest extends IntegrationTest {
         }
 
         @Test
+        void sortsByTheNewTypesFieldsWithOtherTypesLast() throws Exception {
+            createSampleData();
+
+            expectLastNamesInOrder("sort=hoursPerWeek,desc", "Sowa", "Lis", "Kowalska");
+            expectLastNamesInOrder("sort=hoursPerWeek,asc", "Lis", "Sowa", "Kowalska");
+            expectLastNamesInOrder("type=VOLUNTEER&sort=organization,desc", "Lis", "Sowa");
+        }
+
+        @Test
+        void searchesAndSortsByAnAttributeThatSeveralTypesDeclare() throws Exception {
+            createSampleData();
+            Map<String, Object> mentor = person("MENTOR", "Igor", "Wilk", LocalDate.of(1980, 8, 8), Gender.MALE, 185);
+            mentor.put("organization", "Amnesty");
+            mentor.put("menteeCount", 3);
+            create(mentor);
+
+            expectLastNames("organization=a", "Sowa", "Wilk");
+            expectLastNamesInOrder("sort=organization", "Wilk", "Sowa", "Lis", "Kowalska");
+            expectLastNamesInOrder("sort=organization,desc", "Lis", "Sowa", "Wilk", "Kowalska");
+        }
+
+        private void expectLastNamesInOrder(String query, String... expected) throws Exception {
+            JsonNode page = json(mockMvc.perform(get("/api/people?" + query)).andExpect(status().isOk()).andReturn());
+            assertThat(page.get("content").findValuesAsText("lastName")).as(query).containsExactly(expected);
+        }
+
+        @Test
         void validatesTheNewTypeCriteria() throws Exception {
             mockMvc.perform(get("/api/people?hoursPerWeekFrom=many"))
                     .andExpect(status().isBadRequest())

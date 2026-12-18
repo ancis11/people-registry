@@ -38,11 +38,13 @@ public abstract class IntegrationTest {
     @Autowired
     protected JdbcTemplate jdbcTemplate;
 
+    /**
+     * CASCADE also empties every table that references persons (each type's own table, positions),
+     * so a new person type needs no change here.
+     */
     @BeforeEach
     void cleanDatabase() {
-        for (String table : new String[]{"positions", "students", "employees", "retirees", "volunteers", "persons", "import_jobs"}) {
-            jdbcTemplate.execute("delete from " + table);
-        }
+        jdbcTemplate.execute("truncate table persons, import_jobs cascade");
     }
 
     protected static Map<String, Object> person(String type, String firstName, String lastName,
