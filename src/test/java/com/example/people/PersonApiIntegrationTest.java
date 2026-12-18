@@ -5,7 +5,9 @@ import com.example.people.support.IntegrationTest;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Map;
 
@@ -17,6 +19,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class PersonApiIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    private Clock clock;
+
 
     @Nested
     class Create {
@@ -130,6 +136,56 @@ class PersonApiIntegrationTest extends IntegrationTest {
                     .andExpect(status().isBadRequest());
         }
 
+        @Test
+        void searchesEveryKindOfTypeSpecificAttribute() throws Exception {
+            createSampleData();
+
+            expectLastNames("yearOfStudyFrom=2&yearOfStudyTo=2", "Kowalska");
+            expectLastNames("scholarshipFrom=1200.00&scholarshipTo=1200", "Kowalska");
+            expectLastNames("fieldOfStudy=computer", "Kowalska");
+            expectLastNames("yearsWorkedFrom=40", "Kowalczyk");
+            expectLastNames("employmentStartDateTo=2015-03-01", "Nowak");
+            expectLastNames("currentPosition=dev", "Nowak");
+            expectLastNames("weightFrom=70.5&weightTo=70.5", "Kowalska", "Nowak", "Kowalczyk");
+        }
+
+        @Test
+        void ageRangeIsInclusiveInFullYears() throws Exception {
+            LocalDate today = LocalDate.now(clock);
+            create(student("Thirty", "Exactly", today.minusYears(30), Gender.FEMALE, 165, "UW"));
+            create(student("Twentynine", "AlmostThirty", today.minusYears(30).plusDays(1), Gender.MALE, 180, "UW"));
+
+            expectLastNames("ageFrom=30&ageTo=30", "Exactly");
+            expectLastNames("ageFrom=29&ageTo=29", "AlmostThirty");
+            expectLastNames("ageFrom=29&ageTo=30", "Exactly", "AlmostThirty");
+            expectLastNames("ageFrom=31");
+        }
+
+        @Test
+        void treatsLikeWildcardsInTextLiterally() throws Exception {
+            createSampleData();
+
+            expectLastNames("lastName=_");
+            expectLastNames("lastName=%25");
+            expectLastNames("lastName=%20kowal");
+        }
+
+        @Test
+        void explainsWhatValueIsExpected() throws Exception {
+            expectBadRequest("birthDateFrom=2020-13-01", "a date in format yyyy-MM-dd");
+            expectBadRequest("gender=OTHER", "one of [MALE, FEMALE]");
+            expectBadRequest("yearOfStudyFrom=2.5", "a number");
+            expectBadRequest("scholarshipTo=lots", "a number");
+            expectBadRequest("ageFrom=-1", "a non-negative number of years");
+            expectBadRequest("ageTo=old", "a non-negative number of years");
+        }
+
+        private void expectBadRequest(String query, String expectedDetail) throws Exception {
+            mockMvc.perform(get("/api/people?" + query))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail", containsString(expectedDetail)));
+        }
+
         private void expectLastNames(String query, String... expected) throws Exception {
             JsonNode page = json(mockMvc.perform(get("/api/people?size=50&" + query)).andExpect(status().isOk()).andReturn());
             assertThat(page.get("content").findValuesAsText("lastName"))
@@ -155,6 +211,55 @@ class PersonApiIntegrationTest extends IntegrationTest {
                     .andExpect(jsonPath("$.lastName").value("Nowak-Kowalski"))
                     .andExpect(jsonPath("$.currentSalary").value(9500))
                     .andExpect(jsonPath("$.version").value(1));
+        }
+
+        @Test
+        void updatesStudentsAndRetireesThroughTheSameEndpoint() throws Exception {
+            Map<String, Object> student = student("Anna", "Kowalska", LocalDate.of(2002, 5, 10), Gender.FEMALE, 165, "UW");
+            long studentId = create(student).get("id").asLong();
+            student.put("version", 0);
+            student.put("yearOfStudy", 3);
+            student.put("universityName", "Jagiellonian University");
+            putJson("/api/people/" + studentId, student)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.type").value("STUDENT"))
+                    .andExpect(jsonPath("$.yearOfStudy").value(3))
+                    .andExpect(jsonPath("$.universityName").value("Jagiellonian University"))
+                    .andExpect(jsonPath("$.version").value(1));
+
+            Map<String, Object> retiree = retiree("Maria", "Kowalczyk", LocalDate.of(1950, 7, 1), Gender.FEMALE, 158, 3000);
+            long retireeId = create(retiree).get("id").asLong();
+            retiree.put("version", 0);
+            retiree.put("pension", 3250.75);
+            retiree.put("yearsWorked", 42);
+            putJson("/api/people/" + retireeId, retiree)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.type").value("RETIREE"))
+                    .andExpect(jsonPath("$.pension").value(3250.75))
+                    .andExpect(jsonPath("$.yearsWorked").value(42));
+
+            retiree.put("version", 1);
+            retiree.put("yearsWorked", -5);
+            putJson("/api/people/" + retireeId, retiree).andExpect(status().isBadRequest());
+
+            retiree.put("yearsWorked", 42);
+            retiree.remove("version");
+            putJson("/api/people/" + retireeId, retiree)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors", hasSize(1)))
+                    .andExpect(jsonPath("$.errors[0].field").value("version"));
+        }
+
+        @Test
+        void rejectsChangingPeselToOneThatBelongsToSomeoneElse() throws Exception {
+            Map<String, Object> anna = student("Anna", "Kowalska", LocalDate.of(2002, 5, 10), Gender.FEMALE, 165, "UW");
+            create(anna);
+            Map<String, Object> ewa = student("Ewa", "Zielinska", LocalDate.of(2001, 4, 15), Gender.FEMALE, 170, "UJ");
+            long ewaId = create(ewa).get("id").asLong();
+
+            ewa.put("version", 0);
+            ewa.put("pesel", anna.get("pesel"));
+            putJson("/api/people/" + ewaId, ewa).andExpect(status().isConflict());
         }
 
         @Test
